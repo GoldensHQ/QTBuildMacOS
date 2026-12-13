@@ -59,7 +59,9 @@ cd "$build_root/pyside-setup"
 pyside_args=(
   --qtpaths="$qt_prefix/bin/qtpaths6"
   --standalone --ignore-git --skip-docs --no-qt-tools
-  --module-subset=Core,Gui,Widgets,Network,Svg,Qml,Quick,QuickWidgets
+  # QtQuick/QtQuickWidgets add QtOpenGL as a dependency when Qt6OpenGL is
+  # found (it is, in qtbase), so its target must be part of the subset too.
+  --module-subset=Core,Gui,Widgets,Network,Svg,OpenGL,Qml,Quick,QuickWidgets
   --macos-deployment-target="$MACOSX_DEPLOYMENT_TARGET"
 )
 build_qtsvg() (
