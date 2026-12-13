@@ -28,7 +28,12 @@ import sysconfig
 assert sysconfig.get_platform().endswith('-universal2'), 'Use universal2 Python'
 ARCH
 
-for module in qtbase qtsvg; do
+# QtDeclarative provides QtQml/QtQuick/QtQuickWidgets. GoldenNugget renders
+# its Daemons, Tweaks, Status Bar, PosterBoard and Icon Theme lists through
+# QQuickWidget, so a wheel built from qtbase+qtsvg alone ships without those
+# bindings and the frozen app dies at import with
+# "No module named 'PySide6.QtQuick'".
+for module in qtbase qtsvg qtdeclarative; do
   git clone --depth 1 --branch "v${qt_version}" "https://github.com/qt/${module}.git" "$build_root/$module"
 done
 cmake -S "$build_root/qtbase" -B "$build_root/qtbase-build" -G Ninja \
@@ -52,7 +57,7 @@ cd "$build_root/pyside-setup"
 pyside_args=(
   --qtpaths="$qt_prefix/bin/qtpaths6"
   --standalone --ignore-git --skip-docs --no-qt-tools
-  --module-subset=Core,Gui,Widgets,Network,Svg
+  --module-subset=Core,Gui,Widgets,Network,Svg,Qml,Quick,QuickWidgets
   --macos-deployment-target="$MACOSX_DEPLOYMENT_TARGET"
 )
 build_qtsvg() (
@@ -65,6 +70,19 @@ build_qtsvg() (
     -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF
   cmake --build "$build_root/qtsvg-build" --parallel "$jobs"
   cmake --install "$build_root/qtsvg-build"
+)
+build_qtdeclarative() (
+  # QtQml/QtQuick/QtQuickWidgets headers, libraries and QML plugins must be
+  # installed before PySide generates their bindings. Configure after QtSvg
+  # so QtQuickControls2 can pick up its optional SVG support.
+  cmake -S "$build_root/qtdeclarative" -B "$build_root/qtdeclarative-build" -G Ninja \
+    -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt_prefix" \
+    -DCMAKE_INSTALL_PREFIX="$qt_prefix" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
+    -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF
+  cmake --build "$build_root/qtdeclarative-build" --parallel "$jobs"
+  cmake --install "$build_root/qtdeclarative-build"
 )
 build_shiboken_generator() (
   # No wheel packaging: this host tool only needs its CMake installation.
@@ -93,6 +111,7 @@ else
   build_qtsvg 1
   build_shiboken_generator 1
 fi
+build_qtdeclarative "$build_jobs"
 shiboken_host="$(cat "$build_root/shiboken-host.txt")"
 # Both Python slices share sysconfig and headers. Find the native generator
 # through CMake's normal search path: --shiboken-host-path would incorrectly
